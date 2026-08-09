@@ -1,0 +1,9 @@
+build
+include/private/*.h
+tmp
+*.vpj
+*.vpw
+*.vpw*
+*.vtg
+debug.gdb
+debug_load.gdb
