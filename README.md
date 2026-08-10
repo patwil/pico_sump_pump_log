@@ -257,6 +257,9 @@ Inside the case showing Pico2 W mounted over circuit board. Most of the componen
 
 The case mounted on wall. The Pico is powered by a USB power supply in the electrical outlet via a rechargeable battery. Network status/activity is small LED on the base of the case.
 
+![Sample web display](pics/SumpPumpLog01.png)
+
+This is a sample web page displaying a test run of a sump pump logger.
 
 ## Recommended Reading
 
