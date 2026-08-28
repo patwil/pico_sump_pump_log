@@ -261,6 +261,10 @@ The case mounted on wall. The Pico is powered by a USB power supply in the elect
 
 This is a sample web page displaying a test run of a sump pump logger.
 
+[![The Sump Pump Monitor in action](pics/sump_pump_preview.jpg)](https://www.youtube.com/watch?v=fQ61-lY3cN8)
+
+Short video showing the monitor in action.
+
 ## Recommended Reading
 
 [Master the Raspberry Pi Pico in C: WiFi with LwIP, MbedTLS & FreeRTOS](https://iopress.info/index.php/books/pico/master-the-raspberry-pi-pico-in-c-wifi-with-lwip-mbedtls-freertos-2e) is an excellent guide to programming the Raspberry Pi Pico. This book concentrates on wireless networking. A more general introduction to Pico software development in C is:
