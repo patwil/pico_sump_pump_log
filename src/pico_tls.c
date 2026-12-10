@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include "pico_tls.h" // Options, macros, forward declarations
+#include "https_ca_cert.h"
 #include "led_controller.h"
 #include "rx_circular_buffer.h"
 
@@ -292,25 +293,48 @@ void tcpip_start_client(void *arg) {
 
     // Configure hostname for Server Name Indication extension
     // Simplify arg typecast to aid debugging
-    struct altcp_pcb* pcb = p_connection_state->pcb;
-    altcp_mbedtls_state_t* pmbedtls_state = (altcp_mbedtls_state_t*)(pcb->state);
-    mbedtls_ssl_context* pssl_context = &(pmbedtls_state->ssl_context);
-    err_t err = mbedtls_ssl_set_hostname(pssl_context, HTTPS_HOST);
-    if (err != ERR_OK) {
-        altcp_abort(p_connection_state->pcb);
+    struct altcp_pcb *pcb = p_connection_state->pcb;
+
+    mbedtls_ssl_context *ssl =
+        (mbedtls_ssl_context *)altcp_tls_context(pcb);
+
+    if (ssl == NULL) {
+        altcp_abort(pcb);
         p_connection_state->pcb = NULL;
-        // signal failure to task
-        tcp_evt_t e = {.status = HTTPS_SET_HOSTNAME_ERROR, .len = 0};
-        xQueueSendFromISR(p_connection_state->q, &e, NULL);   // ok from TCP/IP thread too
+
+        tcp_evt_t e = {
+            .status = HTTPS_TLS_CONFIG_ERROR,
+            .len = 0
+        };
+        xQueueSendFromISR(p_connection_state->q, &e, NULL);
         return;
     }
 
-    altcp_arg(p_connection_state->pcb, p_connection_state);
-    altcp_recv(p_connection_state->pcb, altcp_recv_cb);
-    altcp_err(p_connection_state->pcb, altcp_err_cb);
-    altcp_sent(p_connection_state->pcb, altcp_sent_cb);
+    int tls_err = mbedtls_ssl_set_hostname(ssl, HTTPS_HOST);
 
-    err = altcp_connect(p_connection_state->pcb, &p_connection_state->ipaddr, LWIP_IANA_PORT_HTTPS, altcp_connect_cb);
+    if (tls_err != 0) {
+        altcp_abort(pcb);
+        p_connection_state->pcb = NULL;
+
+        tcp_evt_t e = {
+            .status = HTTPS_SET_HOSTNAME_ERROR,
+            .len = 0
+        };
+        xQueueSendFromISR(p_connection_state->q, &e, NULL);
+        return;
+    }
+
+    altcp_arg(pcb, p_connection_state);
+    altcp_recv(pcb, altcp_recv_cb);
+    altcp_err(pcb, altcp_err_cb);
+    altcp_sent(pcb, altcp_sent_cb);
+
+    err_t err = altcp_connect(
+        pcb,
+        &p_connection_state->ipaddr,
+        LWIP_IANA_PORT_HTTPS,
+        altcp_connect_cb
+    );
     if (err != ERR_OK) {
         altcp_abort(p_connection_state->pcb);
         p_connection_state->pcb = NULL;

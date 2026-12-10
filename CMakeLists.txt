@@ -139,44 +139,280 @@ add_custom_target(generate_wifi_header
 
 add_dependencies(pico_sump_log generate_wifi_header)
 
-# CA certificate for HTTPS server (from environment var) is cached in header file.
 #
-# Create header file if it doesn't exist.
+# HTTPS server CA certificate.
 #
-set(HTTPS_CA_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/https_ca_cert.h")
+# HTTPS_HOST is supplied by the user as an environment variable.
+#
+# Unlike the Wi-Fi credentials and database API-key headers,
+# https_ca_cert.h is generated during CMake configuration rather
+# than as a build target.
+#
+# mkcaheader follows the HTTPS server's certificate chain to its
+# self-signed root CA. Therefore routine renewal of the server's
+# leaf certificate does not require the Pico firmware to be rebuilt.
+#
+# The generated header is regenerated when:
+#
+#   - https_ca_cert.h does not exist
+#   - HTTPS_HOST has changed
+#   - the selected mkcaheader script has changed
+#
+# The hostname and generator hash are cached separately in this
+# build directory, so separate build directories can use different
+# HTTPS hosts without interfering with one another.
+#
 
-if(NOT EXISTS "${HTTPS_CA_HEADER}")
-  if(NOT DEFINED ENV{HTTPS_HOST} OR "$ENV{HTTPS_HOST}" STREQUAL "")
-    message(FATAL_ERROR "HTTPS_HOST env var must be set to a non-empty string.")
-  endif()
+if(NOT DEFINED ENV{HTTPS_HOST}
+   OR "$ENV{HTTPS_HOST}" STREQUAL "")
+  message(FATAL_ERROR
+    "HTTPS_HOST env var must be set to a non-empty string.")
 endif()
 
-if(CMAKE_HOST_WIN32)
-  set(MKCAHEADER_COMMAND
-      powershell.exe
-      -NoProfile
-      -ExecutionPolicy Bypass
-      -File "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.ps1"
-  )
-else()
-  set(MKCAHEADER_COMMAND
-    bash "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.sh"
-  )
-endif()
+set(HTTPS_HOST "$ENV{HTTPS_HOST}")
 
-add_custom_command(
-  OUTPUT "${HTTPS_CA_HEADER}"
-  COMMAND ${MKCAHEADER_COMMAND} "$ENV{HTTPS_HOST}" "${HTTPS_CA_HEADER}"
-  DEPENDS
-    "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.sh"
-    "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.ps1"
-  COMMENT "Generating HTTPS CA certificate header for $ENV{HTTPS_HOST}"
-  VERBATIM
+set(HTTPS_GENERATED_DIR
+  "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 
-add_custom_target(gen_ca_header
-  DEPENDS ${HTTPS_CA_HEADER})
-add_dependencies(pico_sump_log gen_ca_header)
+set(HTTPS_CA_HEADER
+  "${HTTPS_GENERATED_DIR}/https_ca_cert.h"
+)
+
+set(HTTPS_CA_HOST_FILE
+  "${HTTPS_GENERATED_DIR}/https_ca_host.txt"
+)
+
+set(HTTPS_CA_GENERATOR_HASH_FILE
+  "${HTTPS_GENERATED_DIR}/https_ca_generator.sha256"
+)
+
+file(MAKE_DIRECTORY "${HTTPS_GENERATED_DIR}")
+
+
+#
+# Select the mkcaheader implementation appropriate for the build
+# host.
+#
+if(CMAKE_HOST_WIN32)
+
+  set(MKCAHEADER_SCRIPT
+    "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.ps1"
+  )
+
+  set(MKCAHEADER_COMMAND
+    powershell.exe
+    -NoProfile
+    -ExecutionPolicy Bypass
+    -File "${MKCAHEADER_SCRIPT}"
+  )
+
+else()
+
+  set(MKCAHEADER_SCRIPT
+    "${CMAKE_SOURCE_DIR}/scripts/mkcaheader.sh"
+  )
+
+  set(MKCAHEADER_COMMAND
+    bash "${MKCAHEADER_SCRIPT}"
+  )
+
+endif()
+
+
+if(NOT EXISTS "${MKCAHEADER_SCRIPT}")
+  message(FATAL_ERROR
+    "HTTPS CA generator does not exist: ${MKCAHEADER_SCRIPT}")
+endif()
+
+
+#
+# If the selected generator script changes, make CMake reconfigure.
+# The SHA256 comparison below will then regenerate the header.
+#
+set_property(
+  DIRECTORY
+  APPEND
+  PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${MKCAHEADER_SCRIPT}"
+)
+
+
+#
+# Hash the selected generator script.
+#
+file(
+  SHA256
+  "${MKCAHEADER_SCRIPT}"
+  MKCAHEADER_SCRIPT_SHA256
+)
+
+
+#
+# Determine whether the HTTPS CA header needs to be regenerated.
+#
+set(REGENERATE_HTTPS_CA FALSE)
+set(HTTPS_CA_REGEN_REASON "")
+
+
+if(NOT EXISTS "${HTTPS_CA_HEADER}")
+
+  set(REGENERATE_HTTPS_CA TRUE)
+  set(HTTPS_CA_REGEN_REASON
+    "HTTPS CA header does not exist")
+
+endif()
+
+
+#
+# Check which host was used to generate the existing header.
+#
+if(NOT REGENERATE_HTTPS_CA)
+
+  if(NOT EXISTS "${HTTPS_CA_HOST_FILE}")
+
+    set(REGENERATE_HTTPS_CA TRUE)
+    set(HTTPS_CA_REGEN_REASON
+      "HTTPS host cache does not exist")
+
+  else()
+
+    file(
+      READ
+      "${HTTPS_CA_HOST_FILE}"
+      CACHED_HTTPS_HOST
+    )
+
+    string(
+      STRIP
+      "${CACHED_HTTPS_HOST}"
+      CACHED_HTTPS_HOST
+    )
+
+    if(NOT CACHED_HTTPS_HOST STREQUAL HTTPS_HOST)
+
+      set(REGENERATE_HTTPS_CA TRUE)
+      set(HTTPS_CA_REGEN_REASON
+        "HTTPS_HOST changed from '${CACHED_HTTPS_HOST}' to '${HTTPS_HOST}'")
+
+    endif()
+
+  endif()
+
+endif()
+
+
+#
+# Check whether the generator script changed since the existing
+# certificate header was produced.
+#
+if(NOT REGENERATE_HTTPS_CA)
+
+  if(NOT EXISTS "${HTTPS_CA_GENERATOR_HASH_FILE}")
+
+    set(REGENERATE_HTTPS_CA TRUE)
+    set(HTTPS_CA_REGEN_REASON
+      "HTTPS CA generator hash does not exist")
+
+  else()
+
+    file(
+      READ
+      "${HTTPS_CA_GENERATOR_HASH_FILE}"
+      CACHED_MKCAHEADER_SCRIPT_SHA256
+    )
+
+    string(
+      STRIP
+      "${CACHED_MKCAHEADER_SCRIPT_SHA256}"
+      CACHED_MKCAHEADER_SCRIPT_SHA256
+    )
+
+    if(NOT CACHED_MKCAHEADER_SCRIPT_SHA256
+       STREQUAL MKCAHEADER_SCRIPT_SHA256)
+
+      set(REGENERATE_HTTPS_CA TRUE)
+      set(HTTPS_CA_REGEN_REASON
+        "HTTPS CA generator script changed")
+
+    endif()
+
+  endif()
+
+endif()
+
+
+#
+# Generate the certificate header at configure time.
+#
+# mkcaheader writes the completed header atomically, so a failure
+# does not leave a partially generated https_ca_cert.h.
+#
+if(REGENERATE_HTTPS_CA)
+
+  message(STATUS
+    "Generating HTTPS CA certificate header for ${HTTPS_HOST}")
+  message(STATUS
+    "Reason: ${HTTPS_CA_REGEN_REASON}")
+
+  execute_process(
+    COMMAND
+      ${MKCAHEADER_COMMAND}
+      "${HTTPS_HOST}"
+      "${HTTPS_CA_HEADER}"
+
+    RESULT_VARIABLE
+      MKCAHEADER_RESULT
+
+    OUTPUT_VARIABLE
+      MKCAHEADER_STDOUT
+
+    ERROR_VARIABLE
+      MKCAHEADER_STDERR
+  )
+
+
+  if(NOT MKCAHEADER_RESULT EQUAL 0)
+
+    if(NOT "${MKCAHEADER_STDOUT}" STREQUAL "")
+      message(STATUS
+        "mkcaheader stdout:\n${MKCAHEADER_STDOUT}")
+    endif()
+
+    if(NOT "${MKCAHEADER_STDERR}" STREQUAL "")
+      message(STATUS
+        "mkcaheader stderr:\n${MKCAHEADER_STDERR}")
+    endif()
+
+    message(FATAL_ERROR
+      "Failed to generate HTTPS CA certificate "
+      "for '${HTTPS_HOST}'")
+
+  endif()
+
+
+  #
+  # Cache the configuration only after mkcaheader completes
+  # successfully.
+  #
+  file(
+    WRITE
+    "${HTTPS_CA_HOST_FILE}"
+    "${HTTPS_HOST}\n"
+  )
+
+  file(
+    WRITE
+    "${HTTPS_CA_GENERATOR_HASH_FILE}"
+    "${MKCAHEADER_SCRIPT_SHA256}\n"
+  )
+
+else()
+
+  message(STATUS
+    "Using cached HTTPS CA certificate for ${HTTPS_HOST}")
+
+endif()
 
 # Database API key (from environment vars) is cached in header file.
 #

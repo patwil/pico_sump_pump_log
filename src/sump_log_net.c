@@ -77,6 +77,8 @@ extern volatile int check_net_task_heartbeat;
 static TaskHandle_t check_net_task_h = NULL;
 static TaskHandle_t https_task_h = NULL;
 
+static const u8_t https_ca_cert[] = HTTPS_CA_CERT;
+
 static volatile int net_connection_ok = 0;
 
 // Event queue to talk from pump state monitor thread -> this task
@@ -412,8 +414,9 @@ static err_t send_https_request(char* https_req_str) {
     }
     connection_state.q = https_q;
 
-    u8_t ca_cert[] = HTTPS_CA_CERT;
-    struct altcp_tls_config* pconfig = altcp_tls_create_config_client(ca_cert, sizeof(ca_cert));
+    struct altcp_tls_config* pconfig =
+        altcp_tls_create_config_client(https_ca_cert, sizeof(https_ca_cert));
+
     if (pconfig == NULL) {
         PICO_ERROR_PRINT("Error creating TLS client config\n");
         return ERR_BUF;

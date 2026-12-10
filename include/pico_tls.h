@@ -17,7 +17,6 @@
 // lwIP
 #include "lwip/dns.h"               // Hostname resolution
 #include "lwip/altcp_tls.h"         // TCP + TLS (+ HTTP == HTTPS)
-#include "altcp_tls_mbedtls_structs.h"
 #include "lwip/prot/iana.h"         // HTTPS port number
 #include "lwip/tcpip.h"
 
@@ -30,7 +29,6 @@
 
 #include "mbedtls/check_config.h"
 
-#include "https_ca_cert.h"
 #include "wifi_config.h"
 
 // DNS response polling interval
